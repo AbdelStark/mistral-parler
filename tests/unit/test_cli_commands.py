@@ -554,6 +554,105 @@ class TestCliMain:
             os.environ.update(previous)
 
 
+class TestRunsStats:
+    @staticmethod
+    def _set_times(recorder: RunRecorder, finished_at: str | None) -> None:
+        summary = json.loads(recorder.summary_path.read_text(encoding="utf-8"))
+        summary["started_at"] = "2026-01-01T00:00:00Z"
+        if finished_at is None:
+            del summary["finished_at"]
+        else:
+            summary["finished_at"] = finished_at
+        recorder.summary_path.write_text(json.dumps(summary), encoding="utf-8")
+
+    def test_all_runs_in_project_root(self, tmp_path: Path) -> None:
+        runner = CliRunner()
+        for seconds in (10, 15):
+            recorder = RunRecorder(command="process", project_root=tmp_path)
+            recorder.finish_success(make_state())
+            self._set_times(recorder, f"2026-01-01T00:00:{seconds}Z")
+
+        failed = RunRecorder(command="process", project_root=tmp_path)
+        failed.finish_failure(RuntimeError("boom"))
+        self._set_times(failed, "2026-01-01T00:01:00Z")
+        for _ in range(18):
+            cancelled = RunRecorder(command="transcribe", project_root=tmp_path)
+            cancelled.finish_cancelled()
+            self._set_times(cancelled, "2026-01-01T00:01:00Z")
+
+        with runner.isolated_filesystem():
+            args = ["runs", "stats", "--project-root", str(tmp_path)]
+            result = runner.invoke(cli, args)
+            json_result = runner.invoke(cli, [*args, "--json"])
+
+        assert result.exit_code == 0
+        assert result.output.splitlines() == [
+            "Total runs: 21",
+            "By status: cancelled (18), completed (2), failed (1)",
+            "By command: transcribe (18), process (3)",
+            "Average duration (completed runs only): 12.5s",
+        ]
+        assert json_result.exit_code == 0
+        assert json.loads(json_result.output) == {
+            "total": 21,
+            "by_status": {"completed": 2, "failed": 1, "cancelled": 18},
+            "by_command": {"process": 3, "transcribe": 18},
+            "avg_duration_s": 12.5,
+        }
+
+    def test_empty_project(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            result = runner.invoke(cli, ["runs", "stats"])
+            json_result = runner.invoke(cli, ["runs", "stats", "--json"])
+
+        assert result.exit_code == 0
+        assert result.output == "No runs recorded.\n"
+        assert json_result.exit_code == 0
+        assert json.loads(json_result.output) == {
+            "total": 0,
+            "by_status": {},
+            "by_command": {},
+            "avg_duration_s": None,
+        }
+
+    def test_cancelled_and_running_only(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            RunRecorder(command="process", project_root=Path.cwd()).finish_cancelled()
+            RunRecorder(command="transcribe", project_root=Path.cwd())
+            result = runner.invoke(cli, ["runs", "stats"])
+            json_result = runner.invoke(cli, ["runs", "stats", "--json"])
+
+        assert result.exit_code == 0
+        assert result.output.splitlines() == [
+            "Total runs: 2",
+            "By status: cancelled (1), running (1)",
+            "By command: process (1), transcribe (1)",
+        ]
+        assert json_result.exit_code == 0
+        assert json.loads(json_result.output) == {
+            "total": 2,
+            "by_status": {"cancelled": 1, "running": 1},
+            "by_command": {"process": 1, "transcribe": 1},
+            "avg_duration_s": None,
+        }
+
+    def test_average_includes_zero_and_skips_unusable_timestamps(self) -> None:
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            for finish in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z", "invalid", None):
+                recorder = RunRecorder(command="process", project_root=Path.cwd())
+                recorder.finish_success(make_state())
+                self._set_times(recorder, finish)
+            result = runner.invoke(cli, ["runs", "stats", "--json"])
+
+        assert result.exit_code == 0
+        stats = json.loads(result.output)
+        assert stats["by_status"] == {"completed": 4}
+        assert stats["avg_duration_s"] == 5.0
+
+
 class TestRunsSearch:
     def test_search_returns_all_when_no_filters(self) -> None:
         runner = CliRunner()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -215,6 +216,35 @@ def iter_run_summaries(project_root: Path | None = None) -> list[dict[str, Any]]
     return summaries
 
 
+def summarise_run_stats(project_root: Path | None = None) -> dict[str, Any]:
+    """Count all local runs and average completed runs with usable timestamps."""
+    by_status: Counter[str] = Counter()
+    by_command: Counter[str] = Counter()
+    duration_sum = 0.0
+    duration_count = 0
+    for summary in iter_run_summaries(project_root):
+        status = summary.get("status", "unknown")
+        by_status[status] += 1
+        by_command[summary.get("command", "unknown")] += 1
+        if status != "completed":
+            continue
+        try:
+            started = datetime.fromisoformat(summary["started_at"])
+            finished = datetime.fromisoformat(summary["finished_at"])
+            duration = (finished - started).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            continue
+        duration_sum += duration
+        duration_count += 1
+
+    return {
+        "total": by_status.total(),
+        "by_status": dict(by_status),
+        "by_command": dict(by_command),
+        "avg_duration_s": duration_sum / duration_count if duration_count else None,
+    }
+
+
 def search_run_summaries(
     *,
     project_root: Path | None = None,
@@ -283,4 +313,5 @@ __all__ = [
     "load_run_summary",
     "prune_run_summaries",
     "search_run_summaries",
+    "summarise_run_stats",
 ]
