@@ -27,6 +27,7 @@ from .runlog import (
     load_run_summary,
     prune_run_summaries,
     search_run_summaries,
+    summarise_run_stats,
 )
 from .transcription.cache import TranscriptCache
 from .util.env import DEFAULT_ENV_FILE, apply_api_key_aliases, load_env_file
@@ -1083,6 +1084,34 @@ def list_runs(project_root: Path | None, limit: int, as_json: bool) -> None:
     click.echo("trace_id\tcommand\tstatus\tstarted_at\tinput\tstages")
     for summary in summaries:
         click.echo(_format_run_summary(summary))
+
+
+@runs.command("stats")
+@click.option(
+    "--project-root",
+    type=click.Path(path_type=Path, file_okay=False, dir_okay=True),
+    default=None,
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
+def runs_stats(project_root: Path | None, as_json: bool) -> None:
+    """Summarise all recorded runs for this project."""
+
+    stats = summarise_run_stats((project_root or Path.cwd()).resolve())
+    if as_json:
+        _echo_json(stats)
+        return
+    if not stats["total"]:
+        click.echo("No runs recorded.")
+        return
+
+    statuses = sorted(stats["by_status"].items())
+    commands = sorted(stats["by_command"].items(), key=lambda item: (-item[1], item[0]))
+    click.echo(f"Total runs: {stats['total']}")
+    click.echo("By status: " + ", ".join(f"{status} ({count})" for status, count in statuses))
+    click.echo("By command: " + ", ".join(f"{cmd} ({count})" for cmd, count in commands))
+    average = stats["avg_duration_s"]
+    if average is not None:
+        click.echo(f"Average duration (completed runs only): {average:.1f}s")
 
 
 @runs.command("show")

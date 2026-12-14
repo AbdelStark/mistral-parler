@@ -9,6 +9,8 @@ history.
 
 ### Added
 
+- `parler runs stats` reports local run counts by status and command and the
+  average duration of completed runs. Use `--json` for machine-readable output.
 - A first-class Textual TUI (`parler tui` / `parler-tui`) with fixture presets,
   live stage progress, cache browsing, transcript/report preview, and result
   tables.

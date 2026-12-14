@@ -274,6 +274,7 @@ uv run parler cache clear --yes
 
 # Inspect run traces
 uv run parler runs list
+uv run parler runs stats
 uv run parler runs show <trace_id>
 
 # Prune stale artifacts
