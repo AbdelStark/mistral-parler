@@ -16,8 +16,8 @@ history.
   workflows, with provenance notes in `tests/fixtures/audio/`.
 - Automatic `.env` loading for the TUI and local E2E runner.
 - `.env.example` for local setup.
-- `parler doctor` for local readiness checks, `parler runs {list,show}` for
-  inspecting `.parler-runs/`, and `parler cleanup` for pruning stale local run
+- `parler doctor` for local readiness checks, `parler runs {list,show,delete}` for
+  inspecting and removing `.parler-runs/` bundles, and `parler cleanup` for pruning stale local run
   bundles and normalized temp audio.
 - Per-run local trace bundles under `.parler-runs/<trace_id>/` with `run.json`
   summaries and `events.jsonl` stage streams for `process`, `transcribe`, and

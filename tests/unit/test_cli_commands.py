@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 from parler.cli import cli, main
 from parler.config import CacheConfig, OutputConfig, ParlerConfig
@@ -23,7 +24,7 @@ from parler.models import (
     TranscriptSegment,
 )
 from parler.pipeline.state import PipelineStage, ProcessingState, save_processing_state
-from parler.runlog import RunRecorder
+from parler.runlog import RunRecorder, delete_run
 
 
 def make_audio_file(path: str = "/tmp/meeting.mp3") -> AudioFile:
@@ -530,6 +531,94 @@ class TestOperationalCommands:
         cleanup_payload = json.loads(cleanup_result.output)
         assert cleanup_payload["removed_runs"] == 2
         assert cleanup_payload["removed_temp_audio"] == 3
+
+    def test_runs_delete_with_confirmation_and_cancel(self, tmp_path: Path) -> None:
+        runner = CliRunner()
+        recorder = RunRecorder(command="process", project_root=tmp_path)
+        recorder.finish_cancelled()
+
+        cancel_result = runner.invoke(
+            cli,
+            ["runs", "delete", recorder.trace_id, "--project-root", str(tmp_path)],
+            input="n\n",
+        )
+        assert cancel_result.exit_code == 0
+        assert f"Delete run {recorder.trace_id}? This cannot be undone." in cancel_result.output
+        assert "Run deletion cancelled." in cancel_result.output
+        assert recorder.run_dir.exists()
+
+        confirm_result = runner.invoke(
+            cli,
+            ["runs", "delete", recorder.trace_id, "--project-root", str(tmp_path)],
+            input="y\n",
+        )
+        assert confirm_result.exit_code == 0
+        assert f"Deleted run {recorder.trace_id}" in confirm_result.output
+        assert not recorder.run_dir.exists()
+
+    def test_runs_delete_yes_and_json(self, tmp_path: Path) -> None:
+        runner = CliRunner()
+        recorder = RunRecorder(command="process", project_root=tmp_path)
+        recorder.finish_cancelled()
+
+        result = runner.invoke(
+            cli,
+            [
+                "runs",
+                "delete",
+                recorder.trace_id,
+                "--project-root",
+                str(tmp_path),
+                "--yes",
+                "--json",
+            ],
+        )
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload == {
+            "deleted": True,
+            "trace_id": recorder.trace_id,
+            "run_dir": str(recorder.run_dir),
+        }
+        assert not recorder.run_dir.exists()
+
+    def test_runs_delete_not_found_and_invalid_trace_id(self, tmp_path: Path) -> None:
+        runner = CliRunner()
+        missing_result = runner.invoke(
+            cli,
+            ["runs", "delete", "missing-trace", "--project-root", str(tmp_path), "--yes"],
+        )
+        assert missing_result.exit_code == 1
+        assert "Run not found: missing-trace" in missing_result.output
+
+        traversal_result = runner.invoke(
+            cli,
+            ["runs", "delete", "../outside", "--project-root", str(tmp_path), "--yes"],
+        )
+        assert traversal_result.exit_code == 1
+        assert "Invalid trace ID" in traversal_result.output
+
+    def test_delete_run_helper(self, tmp_path: Path) -> None:
+        recorder = RunRecorder(command="process", project_root=tmp_path)
+        recorder.finish_cancelled()
+
+        deleted_path = delete_run(recorder.trace_id, tmp_path)
+        assert deleted_path == recorder.run_dir
+        assert not recorder.run_dir.exists()
+
+        with pytest.raises(FileNotFoundError, match="Run not found"):
+            delete_run(recorder.trace_id, tmp_path)
+
+        with pytest.raises(ValueError, match="Invalid trace ID"):
+            delete_run("../escape", tmp_path)
+
+        outside_dir = tmp_path / "outside"
+        outside_dir.mkdir()
+        symlink_dir = tmp_path / ".parler-runs" / "linked-run"
+        symlink_dir.symlink_to(outside_dir)
+        with pytest.raises(ValueError, match="Invalid trace ID"):
+            delete_run("linked-run", tmp_path)
+        assert outside_dir.exists()
 
 
 class TestCliMain:

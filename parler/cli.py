@@ -23,9 +23,11 @@ from .rendering.renderer import OutputFormat, RenderConfig, ReportRenderer
 from .roster import Roster
 from .runlog import (
     RunRecorder,
+    delete_run,
     iter_run_summaries,
     load_run_summary,
     prune_run_summaries,
+    resolve_run_directory,
     search_run_summaries,
 )
 from .transcription.cache import TranscriptCache
@@ -1169,6 +1171,51 @@ def search_runs(
     click.echo("trace_id\tcommand\tstatus\tstarted_at\tinput\tstages")
     for summary in summaries:
         click.echo(_format_run_summary(summary))
+
+
+@runs.command("delete")
+@click.argument("trace_id")
+@click.option(
+    "--project-root",
+    type=click.Path(path_type=Path, file_okay=False, dir_okay=True),
+    default=None,
+)
+@click.option("--yes", "assume_yes", is_flag=True, help="Skip confirmation.")
+@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
+def delete_runs(
+    trace_id: str,
+    project_root: Path | None,
+    assume_yes: bool,
+    as_json: bool,
+) -> None:
+    """Delete a single recorded run artifact bundle."""
+
+    root = (project_root or Path.cwd()).resolve()
+    try:
+        run_dir = resolve_run_directory(trace_id, root)
+    except ValueError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    if not run_dir.is_dir():
+        click.echo(f"Error: Run not found: {trace_id}", err=True)
+        raise SystemExit(1)
+    if not assume_yes and not click.confirm(
+        f"Delete run {trace_id}? This cannot be undone.",
+        default=False,
+    ):
+        click.echo("Run deletion cancelled.", err=True)
+        return
+    deleted_dir = delete_run(trace_id, root)
+    if as_json:
+        _echo_json(
+            {
+                "deleted": True,
+                "trace_id": trace_id,
+                "run_dir": str(deleted_dir),
+            }
+        )
+        return
+    click.echo(f"Deleted run {trace_id} ({deleted_dir}).")
 
 
 @cli.command()
