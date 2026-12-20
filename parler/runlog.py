@@ -258,6 +258,26 @@ def load_run_summary(trace_id: str, project_root: Path | None = None) -> dict[st
     return cast(dict[str, Any], read_json(summary_path))
 
 
+def resolve_run_directory(trace_id: str, project_root: Path | None = None) -> Path:
+    """Resolve and validate the directory path for a single run trace ID."""
+    base_dir = default_run_directory(project_root).resolve()
+    if not trace_id or Path(trace_id).name != trace_id or trace_id in {".", ".."}:
+        raise ValueError(f"Invalid trace ID: {trace_id}")
+    run_dir = (base_dir / trace_id).resolve()
+    if run_dir.parent != base_dir:
+        raise ValueError(f"Invalid trace ID: {trace_id}")
+    return run_dir
+
+
+def delete_run(trace_id: str, project_root: Path | None = None) -> Path:
+    """Remove a single `.parler-runs/<trace_id>/` bundle and return its path."""
+    run_dir = resolve_run_directory(trace_id, project_root)
+    if not run_dir.is_dir():
+        raise FileNotFoundError(f"Run not found: {trace_id}")
+    shutil.rmtree(run_dir)
+    return run_dir
+
+
 def prune_run_summaries(*, older_than_days: float, project_root: Path | None = None) -> int:
     base_dir = default_run_directory(project_root)
     if not base_dir.exists():
@@ -279,8 +299,10 @@ __all__ = [
     "DEFAULT_RUN_DIRECTORY",
     "RunRecorder",
     "default_run_directory",
+    "delete_run",
     "iter_run_summaries",
     "load_run_summary",
     "prune_run_summaries",
+    "resolve_run_directory",
     "search_run_summaries",
 ]
