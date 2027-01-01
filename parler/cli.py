@@ -1190,25 +1190,47 @@ def search_runs(
     type=click.Path(path_type=Path, file_okay=False, dir_okay=True),
     default=None,
 )
+@click.option("--dry-run", is_flag=True, help="Show how many artifacts would be removed.")
 @click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
 def cleanup(
     runs: bool,
     temp_audio: bool,
     older_than_days: float,
     project_root: Path | None,
+    dry_run: bool,
     as_json: bool,
 ) -> None:
     """Prune stale local run artifacts and normalized temp audio."""
 
     resolved_project_root = (project_root or Path.cwd()).resolve()
     removed_runs = (
-        prune_run_summaries(older_than_days=older_than_days, project_root=resolved_project_root)
+        prune_run_summaries(
+            older_than_days=older_than_days, project_root=resolved_project_root, dry_run=dry_run
+        )
         if runs
         else 0
     )
     removed_temp_audio = (
-        prune_managed_audio_files(older_than_days=older_than_days) if temp_audio else 0
+        prune_managed_audio_files(older_than_days=older_than_days, dry_run=dry_run)
+        if temp_audio
+        else 0
     )
+    if dry_run:
+        if as_json:
+            _echo_json(
+                {
+                    "dry_run": True,
+                    "older_than_days": older_than_days,
+                    "would_remove_runs": removed_runs,
+                    "would_remove_temp_audio": removed_temp_audio,
+                }
+            )
+        else:
+            click.echo(
+                f"[dry-run] Would remove {removed_runs} run bundle(s) and "
+                f"{removed_temp_audio} temp audio file(s) older than {older_than_days} day(s)."
+            )
+        return
     payload = {
         "older_than_days": older_than_days,
         "removed_runs": removed_runs,
