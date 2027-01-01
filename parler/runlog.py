@@ -258,7 +258,9 @@ def load_run_summary(trace_id: str, project_root: Path | None = None) -> dict[st
     return cast(dict[str, Any], read_json(summary_path))
 
 
-def prune_run_summaries(*, older_than_days: float, project_root: Path | None = None) -> int:
+def prune_run_summaries(
+    *, older_than_days: float, project_root: Path | None = None, dry_run: bool = False
+) -> int:
     base_dir = default_run_directory(project_root)
     if not base_dir.exists():
         return 0
@@ -270,7 +272,8 @@ def prune_run_summaries(*, older_than_days: float, project_root: Path | None = N
         modified = datetime.fromtimestamp(candidate.stat().st_mtime, tz=UTC)
         if modified >= threshold:
             continue
-        shutil.rmtree(candidate, ignore_errors=True)
+        if not dry_run:
+            shutil.rmtree(candidate, ignore_errors=True)
         removed += 1
     return removed
 

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import time
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 from parler.cli import cli, main
 from parler.config import CacheConfig, OutputConfig, ParlerConfig
@@ -472,7 +475,71 @@ class TestCacheCommands:
         assert not any(cache_dir.glob("*.json"))
 
 
+@pytest.fixture
+def cleanup_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    monkeypatch.setattr("parler.audio.ingester._TEMP_AUDIO_DIR", audio_dir)
+    wav = Path(__file__).resolve().parents[1] / "fixtures/audio/silence_30s.wav"
+    artifacts = []
+    now = time.time()
+    for age in (10, 5, 1):
+        recorder = RunRecorder(command="process", project_root=tmp_path)
+        recorder.finish_cancelled()
+        audio = audio_dir / f"{age}.wav"
+        shutil.copyfile(wav, audio)
+        for path in (recorder.run_dir, audio):
+            modified = now - age * 86400
+            os.utime(path, (modified, modified))
+            artifacts.append(path)
+    return artifacts
+
+
 class TestOperationalCommands:
+    def test_cleanup_dry_run(self, tmp_path: Path, cleanup_artifacts: list[Path]) -> None:
+        runner = CliRunner()
+        args = ["cleanup", "--project-root", str(tmp_path)]
+        preview = runner.invoke(cli, [*args, "--dry-run"])
+        assert preview.exit_code == 0
+        assert preview.output == (
+            "[dry-run] Would remove 1 run bundle(s) and 1 temp audio file(s) older than 7.0 day(s).\n"
+        )
+        assert all(path.exists() for path in cleanup_artifacts)
+
+        result = runner.invoke(cli, args)
+        assert result.exit_code == 0
+        assert result.output == "Removed 1 run bundle(s) and 1 temp audio file(s).\n"
+        assert all(not path.exists() for path in cleanup_artifacts[:2])
+        assert all(path.exists() for path in cleanup_artifacts[2:])
+
+    @pytest.mark.parametrize("runs", [True, False])
+    @pytest.mark.parametrize("audio", [True, False])
+    def test_cleanup_dry_run_json(
+        self, tmp_path: Path, cleanup_artifacts: list[Path], runs: bool, audio: bool
+    ) -> None:
+        result = CliRunner().invoke(
+            cli,
+            [
+                "cleanup",
+                "--project-root",
+                str(tmp_path),
+                "--dry-run",
+                "--json",
+                "--older-than-days",
+                "3",
+                "--runs" if runs else "--no-runs",
+                "--temp-audio" if audio else "--no-temp-audio",
+            ],
+        )
+        assert result.exit_code == 0
+        assert json.loads(result.output) == {
+            "dry_run": True,
+            "older_than_days": 3.0,
+            "would_remove_runs": 2 if runs else 0,
+            "would_remove_temp_audio": 2 if audio else 0,
+        }
+        assert all(path.exists() for path in cleanup_artifacts)
+
     def test_doctor_fails_without_api_key(self) -> None:
         runner = CliRunner()
 

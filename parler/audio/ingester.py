@@ -173,14 +173,15 @@ def managed_audio_file_count() -> int:
     return len(list(directory.glob("*.wav")))
 
 
-def prune_managed_audio_files(*, older_than_days: float = 1.0) -> int:
-    directory = managed_audio_directory()
+def prune_managed_audio_files(*, older_than_days: float = 1.0, dry_run: bool = False) -> int:
+    directory = _TEMP_AUDIO_DIR if dry_run else managed_audio_directory()
     threshold = datetime.now(UTC) - timedelta(days=older_than_days)
     removed = 0
     for candidate in directory.glob("*.wav"):
         modified = datetime.fromtimestamp(candidate.stat().st_mtime, tz=UTC)
         if math.isclose(older_than_days, 0.0) or modified < threshold:
-            candidate.unlink(missing_ok=True)
+            if not dry_run:
+                candidate.unlink(missing_ok=True)
             removed += 1
     return removed
 

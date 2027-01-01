@@ -9,6 +9,7 @@ history.
 
 ### Added
 
+- `parler cleanup --dry-run` previews eligible run bundles and temp audio files, including JSON counts.
 - A first-class Textual TUI (`parler tui` / `parler-tui`) with fixture presets,
   live stage progress, cache browsing, transcript/report preview, and result
   tables.
